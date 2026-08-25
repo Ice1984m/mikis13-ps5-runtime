@@ -1,0 +1,122 @@
+name: Mikis13 PS5 Runtime V6 Maintenance
+
+on:
+
+  workflow_dispatch:
+
+  schedule:
+    - cron: "23 3 * * *"
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+
+  health:
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 45
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Configure upstream
+        run: |
+
+          git remote add \
+            upstream \
+            https://github.com/sharpemu/sharpemu.git ||
+          git remote set-url \
+            upstream \
+            https://github.com/sharpemu/sharpemu.git
+
+          git fetch \
+            upstream \
+            main \
+            --quiet
+
+      - name: Runtime doctor
+        run: |
+
+          chmod +x mikis/*.sh
+
+          ./mikis/doctor.sh
+          ./mikis/v6-health.sh
+
+      - name: Build probe
+        run: |
+
+          set +e
+
+          dotnet restore SharpEmu.slnx
+
+          dotnet build \
+            SharpEmu.slnx \
+            -c Release \
+            --no-restore
+
+          RC=$?
+
+          set -e
+
+          if [ "$RC" -ne 0 ]; then
+
+            echo \
+              "Build mislukt - automatische veilige repair"
+
+            dotnet nuget locals \
+              all \
+              --clear ||
+              true
+
+            find . \
+              -type d \
+              \( -name bin -o -name obj \) \
+              -prune \
+              -exec rm -rf {} + ||
+              true
+
+            dotnet restore SharpEmu.slnx
+
+            dotnet build \
+              SharpEmu.slnx \
+              -c Release \
+              --no-restore
+          fi
+
+      - name: Upstream status
+        run: |
+
+          echo \
+            "origin/main: $(git rev-parse origin/main)"
+
+          echo \
+            "upstream/main: $(git rev-parse upstream/main)"
+
+          echo \
+            "achter/voor:"
+
+          git rev-list \
+            --left-right \
+            --count \
+            origin/main...upstream/main
+
+      - name: Fresh Windows V6 build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+
+          gh workflow run \
+            mikis-v6-windows.yml \
+            --repo "$GITHUB_REPOSITORY"

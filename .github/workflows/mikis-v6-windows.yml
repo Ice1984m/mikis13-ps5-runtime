@@ -1,0 +1,157 @@
+name: Mikis13 PS5 Runtime V6 Windows
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mikis-v6-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  build:
+
+    runs-on: windows-latest
+
+    timeout-minutes: 45
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore with safe retry
+        shell: pwsh
+        run: |
+
+          $ErrorActionPreference = "Continue"
+
+          dotnet restore SharpEmu.slnx
+
+          if ($LASTEXITCODE -ne 0) {
+
+            Write-Host `
+              "Eerste restore mislukt - NuGet cache herstellen"
+
+            dotnet nuget locals all --clear
+
+            dotnet restore SharpEmu.slnx
+          }
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Build with repair retry
+        shell: pwsh
+        run: |
+
+          dotnet build `
+            SharpEmu.slnx `
+            -c Release `
+            --no-restore
+
+          if ($LASTEXITCODE -ne 0) {
+
+            Write-Host `
+              "Build mislukt - bin/obj herstellen"
+
+            Get-ChildItem `
+              -Recurse `
+              -Directory |
+              Where-Object {
+                $_.Name -in @(
+                  "bin",
+                  "obj"
+                )
+              } |
+              Remove-Item `
+                -Recurse `
+                -Force `
+                -ErrorAction SilentlyContinue
+
+            dotnet nuget locals all --clear
+
+            dotnet restore SharpEmu.slnx
+
+            dotnet build `
+              SharpEmu.slnx `
+              -c Release `
+              --no-restore
+          }
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Package V6
+        shell: pwsh
+        run: |
+
+          New-Item `
+            -ItemType Directory `
+            -Force `
+            package |
+            Out-Null
+
+          Get-ChildItem `
+            -Recurse `
+            -File |
+            Where-Object {
+              $_.FullName -match '\\bin\\Release\\'
+            } |
+            ForEach-Object {
+
+              Copy-Item `
+                $_.FullName `
+                (Join-Path package $_.Name) `
+                -Force
+            }
+
+          Copy-Item `
+            windows/Mikis13-V6-Launcher.ps1 `
+            package/ `
+            -Force
+
+          Copy-Item `
+            README.md `
+            package/ `
+            -Force
+
+          $Exe = Get-ChildItem `
+            package `
+            -Filter SharpEmu.exe `
+            -File `
+            -ErrorAction SilentlyContinue
+
+          if (-not $Exe) {
+            throw "SharpEmu.exe ontbreekt in build output"
+          }
+
+          Compress-Archive `
+            package/* `
+            mikis13-ps5-runtime-v6-windows-x64.zip `
+            -Force
+
+      - name: Upload V6
+        uses: actions/upload-artifact@v4
+        with:
+          name: mikis13-ps5-runtime-v6-windows-x64
+          path: mikis13-ps5-runtime-v6-windows-x64.zip
+          retention-days: 14
