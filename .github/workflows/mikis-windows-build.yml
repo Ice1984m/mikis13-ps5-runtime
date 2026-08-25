@@ -1,0 +1,87 @@
+name: Mikis13 PS5 Runtime Windows Build
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mikis-ps5-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  build:
+
+    runs-on: windows-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: .NET info
+        shell: pwsh
+        run: |
+          dotnet --info
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          dotnet restore SharpEmu.slnx
+
+      - name: Build
+        shell: pwsh
+        run: |
+          dotnet build SharpEmu.slnx `
+            -c Release `
+            --no-restore
+
+      - name: Package build outputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package
+
+          $files = Get-ChildItem `
+            -Path . `
+            -Recurse `
+            -File `
+            | Where-Object {
+                $_.FullName -match '\\bin\\Release\\'
+              }
+
+          foreach ($file in $files) {
+
+            $dest = Join-Path `
+              package `
+              $file.Name
+
+            Copy-Item `
+              $file.FullName `
+              $dest `
+              -Force
+          }
+
+          Copy-Item README.md package/ -Force
+
+          Compress-Archive `
+            -Path package/* `
+            -DestinationPath mikis13-ps5-runtime-windows-x64.zip `
+            -Force
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: mikis13-ps5-runtime-windows-x64
+          path: mikis13-ps5-runtime-windows-x64.zip
+          retention-days: 14

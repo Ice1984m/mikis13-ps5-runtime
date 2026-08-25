@@ -1,0 +1,35 @@
+name: Mikis13 Runtime Maintenance
+
+on:
+  workflow_dispatch:
+
+  schedule:
+    - cron: "17 4 * * *"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+
+  status:
+
+    runs-on: ubuntu-latest
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - name: Doctor
+        run: |
+          chmod +x mikis/*.sh
+          ./mikis/doctor.sh
+
+      - name: Recent workflow status
+        run: |
+          gh run list \
+            --repo Ice1984m/mikis13-ps5-runtime \
+            --limit 20
