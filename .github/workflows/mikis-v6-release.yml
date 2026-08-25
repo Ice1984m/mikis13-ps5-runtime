@@ -1,0 +1,160 @@
+name: Mikis13 PS5 Runtime V6 Public Release
+
+on:
+  workflow_dispatch:
+
+  workflow_run:
+    workflows:
+      - "Mikis13 PS5 Runtime V6 Windows"
+    types:
+      - completed
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+
+  release:
+
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 20
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+
+      - name: Determine source run
+        id: source
+        shell: bash
+        run: |
+
+          set -Eeuo pipefail
+
+          if [ "${{ github.event_name }}" = "workflow_run" ]
+          then
+
+            RUN_ID="${{ github.event.workflow_run.id }}"
+            RUN_NUMBER="${{ github.event.workflow_run.run_number }}"
+            HEAD_SHA="${{ github.event.workflow_run.head_sha }}"
+
+          else
+
+            RUN_ID="$(
+              gh run list \
+                --repo "$GITHUB_REPOSITORY" \
+                --workflow mikis-v6-windows.yml \
+                --status success \
+                --limit 1 \
+                --json databaseId \
+                --jq '.[0].databaseId'
+            )"
+
+            RUN_NUMBER="$RUN_ID"
+
+            HEAD_SHA="$(
+              gh api \
+                "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+                --jq '.head_sha'
+            )"
+
+          fi
+
+          [ -n "$RUN_ID" ]
+          [ "$RUN_ID" != "null" ]
+
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "run_number=$RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+          echo "Source run: $RUN_ID"
+          echo "Commit:     $HEAD_SHA"
+
+      - name: Download V6 artifact
+        shell: bash
+        run: |
+
+          set -Eeuo pipefail
+
+          rm -rf dist
+          mkdir -p dist
+
+          gh run download \
+            "${{ steps.source.outputs.run_id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name \
+            "mikis13-ps5-runtime-v6-windows-x64" \
+            --dir dist
+
+          echo
+          echo "Downloaded:"
+          find dist \
+            -maxdepth 3 \
+            -type f \
+            -print
+
+      - name: Validate package
+        id: package
+        shell: bash
+        run: |
+
+          set -Eeuo pipefail
+
+          ASSET="$(
+            find dist \
+              -type f \
+              -name \
+              'mikis13-ps5-runtime-v6-windows-x64.zip' \
+              -print \
+              -quit
+          )"
+
+          if [ -z "$ASSET" ]
+          then
+            echo "❌ V6 ZIP ontbreekt"
+            exit 1
+          fi
+
+          test -s "$ASSET"
+
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+
+          ls -lh "$ASSET"
+
+      - name: Publish latest public release
+        shell: bash
+        run: |
+
+          set -Eeuo pipefail
+
+          TAG="v6-build-${{ steps.source.outputs.run_number }}-${{ github.run_id }}"
+
+          gh release create \
+            "$TAG" \
+            "${{ steps.package.outputs.asset }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "${{ steps.source.outputs.head_sha }}" \
+            --title \
+            "Mikis13 PS5 Runtime V6" \
+            --notes \
+            "Automatische publieke Windows x64 build van Mikis13 PS5 Runtime V6.
+
+Bevat:
+- SharpEmu runtime build
+- Mikis13 V6 launcher
+- build/repair laag
+- automatische runtime logging
+
+Gebruik alleen legaal verkregen eigen gamebestanden.
+
+SharpEmu is experimenteel; niet iedere PS5-game is volledig speelbaar." \
+            --latest
+
+          echo
+          echo "✅ Publieke Latest Release gepubliceerd"
