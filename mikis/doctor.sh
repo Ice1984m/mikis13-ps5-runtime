@@ -21,6 +21,13 @@ echo "✅ Git repository"
 echo
 echo "=== Upstream ==="
 
+if ! git remote get-url upstream >/dev/null 2>&1
+then
+    echo "ℹ️ upstream ontbreekt; standaard SharpEmu upstream toevoegen"
+    git remote add upstream https://github.com/sharpemu/sharpemu.git
+fi
+
+
 if git remote get-url upstream >/dev/null 2>&1
 then
   echo "✅ upstream remote"
